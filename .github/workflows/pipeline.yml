@@ -1,0 +1,65 @@
+name: MLOps Pipeline
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "models/**"
+      - "prepared_data/**"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  data-registration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements.txt
+      - name: Validate and register dataset
+        run: python src/data_register.py
+
+  data-preparation:
+    needs: data-registration
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements.txt
+      - name: Clean data and create train/test split
+        run: python src/data_prep.py
+      - name: Upload train/test artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: prepared-data
+          path: prepared_data/
+
+  model-building:
+    needs: data-preparation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements.txt
+      - name: Download train/test artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: prepared-data
+          path: prepared_data/
+      - name: Tune, evaluate and save best model
+        run: python src/train.py
+      - name: Commit model back to main
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add models/
+          git diff --cached --quiet || git commit -m "chore: update trained model [skip ci]"
+          git push origin HEAD:main
